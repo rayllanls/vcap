@@ -322,11 +322,11 @@ static void draw_hud(App *a)
     hud_line(a, &y, scale, "BUF %.1f/%.1f MS  DRIFT %+.0f PPM  UR %u  OR %u  QUANTUM %d",
              as.ring_ms, as.target_ms, as.ratio_ppm, as.underruns, as.overruns,
              a->cfg.quantum);
-    hud_line(a, &y, scale, "VSYNC %s  TEARING %s  RCAS %.2f  VOL %d%%%s",
+    hud_line(a, &y, scale, "VSYNC %s  BAIXA LATENCIA %s  RCAS %.2f  VOL %d%%%s",
              a->cfg.vsync ? "ON" : "OFF", tearing_status(a->tear),
              a->rcfg.sharpness,
              (int)(a->cfg.gain * 100), a->cfg.mute ? "  [MUDO]" : "");
-    hud_line(a, &y, scale, "MOUSE = CONTROLES   F FILTRO  T ALVO  X TEARING  F11 TELA  R RELOAD  Q SAIR");
+    hud_line(a, &y, scale, "MOUSE = CONTROLES   F FILTRO  T ALVO  X BAIXA LATENCIA  F11 TELA  R RELOAD  Q SAIR");
 
     if (a->status_until > now_us()) {
         int sy = wh - lh * 2;
@@ -562,16 +562,17 @@ static void handle_key(App *a, SDL_Keysym k)
         break;
     case SDLK_x:
         if (!tearing_available(a->tear)) {
-            toast(a, "TEARING INDISPONIVEL: %s", tearing_status(a->tear));
+            toast(a, "BAIXA LATENCIA INDISPONIVEL: %s", tearing_status(a->tear));
             break;
         }
         a->cfg.tearing = !a->cfg.tearing;
         apply_tearing(a);
-        if (a->cfg.tearing)
-            toast(a, a->cfg.fullscreen ? "TEARING ON (-1 REFRESH DE LATENCIA)"
-                                       : "TEARING ON (SO VALE EM TELA CHEIA)");
+        if (!a->cfg.tearing)
+            toast(a, "BAIXA LATENCIA OFF - ESPERA O MONITOR, IMAGEM INTEIRA");
+        else if (a->cfg.fullscreen)
+            toast(a, "BAIXA LATENCIA ON - QUADRO VAI DIRETO, PODE APARECER CORTE");
         else
-            toast(a, "TEARING OFF");
+            toast(a, "BAIXA LATENCIA ON - SO TEM EFEITO EM TELA CHEIA");
         break;
     case SDLK_z:
         a->cfg.stretch = !a->cfg.stretch;
@@ -641,8 +642,10 @@ static void usage(void)
 "      --vbufs N          buffers V4L2 (2..8, padrao 3) -- menos = menos latencia\n"
 "      --no-drain         nao pular frames acumulados (mais latencia, zero perda)\n"
 "      --vsync / --no-vsync   padrao: no-vsync (latencia minima)\n"
-"      --tearing          apresentar sem esperar o vblank (Wayland, tela\n"
-"                         cheia). Tira ate um refresh inteiro de atraso\n"
+"      --low-latency      nao esperar o monitor para mostrar o quadro\n"
+"                         (Wayland, tela cheia). Tira ate um refresh\n"
+"                         inteiro de atraso; em troca, pode aparecer uma\n"
+"                         linha de corte. Apelido: --tearing\n"
 "      --yuv auto|601|709|jpeg  matriz de cor YUV->RGB\n"
 "  -f, --fullscreen       abrir em tela cheia borderless\n"
 "      --stretch          esticar ignorando proporcao\n"
@@ -678,7 +681,7 @@ static void usage(void)
 "Teclas: F11/Alt+Enter tela cheia | R reload | M mudo | +/- volume |\n"
 "        F filtro de escala | T alvo de render | , . nitidez do RCAS |\n"
 "        C proxima placa | A proxima entrada | S proxima saida |\n"
-"        O indicadores | V vsync | X tearing | Z proporcao |\n"
+"        O indicadores | V vsync | X baixa latencia | Z proporcao |\n"
 "        [ ] buffer de audio |\n"
 "        F5 zerar picos | Esc sair da tela cheia | Q sair\n"
 "\n"
@@ -730,8 +733,10 @@ static int parse_args(App *a, int argc, char **argv, int *want_list)
         else if (!strcmp(s, "--no-drain")) a->cfg.drain = 0;
         else if (!strcmp(s, "--drain")) a->cfg.drain = 1;
         else if (!strcmp(s, "--vsync")) a->cfg.vsync = 1;
-        else if (!strcmp(s, "--tearing")) a->cfg.tearing = 1;
-        else if (!strcmp(s, "--no-tearing")) a->cfg.tearing = 0;
+        else if (!strcmp(s, "--low-latency") || !strcmp(s, "--tearing"))
+            a->cfg.tearing = 1;
+        else if (!strcmp(s, "--no-low-latency") || !strcmp(s, "--no-tearing"))
+            a->cfg.tearing = 0;
         else if (!strcmp(s, "--no-vsync")) a->cfg.vsync = 0;
         else if (!strcmp(s, "--yuv")) {
             const char *v = NEXT();
@@ -918,10 +923,10 @@ int main(int argc, char **argv)
     app.tear = tearing_create(app.win);
     if (tearing_available(app.tear)) {
         apply_tearing(&app);
-        fprintf(stderr, "[%s] tearing: disponivel (%s)\n", APP_NAME,
+        fprintf(stderr, "[%s] baixa latencia: disponivel (%s)\n", APP_NAME,
                 tearing_status(app.tear));
     } else {
-        fprintf(stderr, "[%s] tearing: indisponivel (%s)\n", APP_NAME,
+        fprintf(stderr, "[%s] baixa latencia: indisponivel (%s)\n", APP_NAME,
                 tearing_status(app.tear));
     }
 

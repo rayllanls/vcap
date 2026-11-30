@@ -39,11 +39,11 @@ pelo clock do hardware de vídeo) num painel de 160 Hz:
 | em janela, vsync off | 5,84 ms | 799 de 4.411 |
 | tela cheia, vsync off | 5,68 ms | 797 de 4.387 |
 | tela cheia, **vsync on** | **17,06 ms** | 797 de 843 |
-| tela cheia, **tearing** (`X`) | **≈ 0** | 4.096 de 4.344 |
+| tela cheia, **baixa latência** (`X`) | **≈ 0** | 4.096 de 4.344 |
 
 O vsync custa 11,4 ms — quase três períodos de refresh. É por isso que o padrão
-é `--no-vsync`. E com `tearing` o compositor para de segurar o quadro até o
-vblank: os descartados caem de 3.588 para 17. O valor medido ali aparece como
+é `--no-vsync`. E no modo **baixa latência** o compositor para de segurar o quadro
+até o vblank: os descartados caem de 3.588 para 17. O valor medido ali aparece como
 negativo (−2,6 ms), o que é impossível e tem explicação: em flip assíncrono o
 kernel carimba o **vblank anterior**, não o instante do flip. A faixa observada
 é exatamente um período de refresh, que é a assinatura disso.
@@ -305,7 +305,7 @@ Tudo que está na barra também tem tecla — ela não substitui nada.
 | `M` | mudo · `+` / `-` volume |
 | `C` | próxima placa de captura · `A` próxima entrada · `S` próxima saída |
 | `O` | indicadores (fps, latência, buffer, drift, underruns) |
-| `V` | vsync on/off · `X` tearing (Wayland, tela cheia) · `Z` proporção ↔ esticar |
+| `V` | vsync on/off · `X` baixa latência (Wayland, tela cheia) · `Z` proporção ↔ esticar |
 | `F` | próximo filtro de escala · `T` alvo de render · `,` `.` nitidez do RCAS |
 | `[` / `]` | menos / mais buffer de áudio (2 ms por toque, aplica na hora) |
 | `F5` | zerar picos · `Q` sair |
@@ -318,7 +318,7 @@ Tudo que está na barra também tem tecla — ela não substitui nada.
     --selftest
 -d, --device /dev/videoN     --size 1920x1080    --fps 60
     --format YUYV|MJPG|NV12  --vbufs 3           --no-drain
-    --vsync / --no-vsync     --tearing / --no-tearing
+    --vsync / --no-vsync     --low-latency / --no-low-latency
     --yuv auto|601|709|jpeg
 -f, --fullscreen             --stretch           --hud    --stats
     --audio auto|pipewire|alsa|none
@@ -353,9 +353,11 @@ caminho do vídeo: está entre o `present` e o monitor.
 - `--no-vsync` (padrão) apresenta no instante em que o quadro chega. Ligar o
   vsync (`V`) custou **11,4 ms** na medição acima. Só ligue se o tearing
   incomodar mais que o atraso.
-- `--tearing` ou a tecla `X` (Wayland, em tela cheia) pede ao compositor para
-  **não esperar o vblank**: vale até um período de refresh inteiro — 5,7 ms a
-  160 Hz, 16,7 ms a 60 Hz. O SDL2 não implementa esse protocolo, então o vcap
+- `--low-latency` ou a tecla `X` (Wayland, em tela cheia) pede ao compositor
+  para **não esperar o vblank**: vale até um período de refresh inteiro — 5,7 ms
+  a 160 Hz, 16,7 ms a 60 Hz. O mecanismo por trás chama-se *tearing* (o nome
+  técnico, aceito como `--tearing`), porque o preço de não esperar é uma linha
+  de corte quando a imagem muda muito entre dois quadros. O SDL2 não implementa esse protocolo, então o vcap
   fala direto com o compositor ([src/tearing.c](src/tearing.c)); fora do Wayland
   ou em compositor sem `wp_tearing_control_v1` vira no-op e o HUD diz o porquê.
   Em janela o pedido fica registrado mas sem efeito: compositores só rasgam a
