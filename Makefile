@@ -26,7 +26,7 @@ SDL_LIBS   := $(shell pkg-config --libs sdl2)
 SRCS = $(SRCDIR)/main.c $(SRCDIR)/video_v4l2.c $(SRCDIR)/audio.c \
        $(SRCDIR)/font.c $(SRCDIR)/settings.c $(SRCDIR)/render.c \
        $(SRCDIR)/render_sdl.c $(SRCDIR)/render_gl.c $(SRCDIR)/gl_api.c \
-       $(SRCDIR)/osd.c
+       $(SRCDIR)/osd.c $(SRCDIR)/tearing.c
 
 DEFS =
 EXTRA_CFLAGS =
@@ -64,7 +64,28 @@ ifeq ($(HAVE_FFX),yes)
   EXTRA_CFLAGS += -I$(OBJDIR)
 endif
 
+# tearing-control do Wayland: apresentar sem esperar o vblank.
+# O SDL2 nao implementa esse protocolo, entao falamos direto com o
+# compositor. Precisa de wayland-scanner, do XML e de wayland-client.
+WL_PROTO_DIR := $(shell pkg-config --variable=pkgdatadir wayland-protocols 2>/dev/null)
+TEAR_XML     := $(WL_PROTO_DIR)/staging/tearing-control/tearing-control-v1.xml
+TEAR_SRC      = $(OBJDIR)/tearing-control-v1-protocol.c
+TEAR_HDR      = $(OBJDIR)/tearing-control-v1-client-protocol.h
+HAVE_TEAR := $(shell command -v wayland-scanner >/dev/null 2>&1 && \
+                     pkg-config --exists wayland-client && \
+                     test -f "$(TEAR_XML)" && echo yes)
+# src/tearing.c entra sempre: sem o protocolo ele compila como no-op
+# (e preciso, senao main.c fica com referencias soltas).
+ifeq ($(HAVE_TEAR),yes)
+  DEFS += -DHAVE_TEARING
+  EXTRA_CFLAGS += $(shell pkg-config --cflags wayland-client) -I$(OBJDIR)
+  EXTRA_LIBS   += $(shell pkg-config --libs wayland-client)
+endif
+
 OBJS = $(patsubst $(SRCDIR)/%.c,$(OBJDIR)/%.o,$(SRCS))
+ifeq ($(HAVE_TEAR),yes)
+  OBJS += $(OBJDIR)/tearing-control-v1-protocol.o
+endif
 ALL_CFLAGS = $(CFLAGS) $(DEFS) $(SDL_CFLAGS) $(EXTRA_CFLAGS)
 ALL_LIBS   = $(SDL_LIBS) $(EXTRA_LIBS) -lm -lpthread
 
@@ -77,13 +98,24 @@ native:
 
 $(BIN): $(OBJS)
 	$(CC) $(OBJS) -o $@ $(LDFLAGS) $(ALL_LIBS)
-	@echo "==> $(BIN) pronto. PipeWire=$(if $(HAVE_PW),sim,nao) ALSA=$(if $(HAVE_ALSA),sim,nao) MJPEG=$(if $(HAVE_TJ),sim,nao) FSR=$(if $(HAVE_FFX),sim,nao)"
+	@echo "==> $(BIN) pronto. PipeWire=$(if $(HAVE_PW),sim,nao) ALSA=$(if $(HAVE_ALSA),sim,nao) MJPEG=$(if $(HAVE_TJ),sim,nao) FSR=$(if $(HAVE_FFX),sim,nao) TEARING=$(if $(filter yes,$(HAVE_TEAR)),sim,nao)"
 
 $(FFX_EMBED): $(FFX_HDRS) tools/embed_ffx.py | $(OBJDIR)
 	python3 tools/embed_ffx.py $(FFX_HDRS) $@
 
 ifeq ($(HAVE_FFX),yes)
 $(OBJDIR)/render_gl.o: $(FFX_EMBED)
+endif
+
+ifeq ($(HAVE_TEAR),yes)
+$(TEAR_SRC) $(TEAR_HDR): $(TEAR_XML) | $(OBJDIR)
+	wayland-scanner private-code   $(TEAR_XML) $(TEAR_SRC)
+	wayland-scanner client-header  $(TEAR_XML) $(TEAR_HDR)
+
+$(OBJDIR)/tearing-control-v1-protocol.o: $(TEAR_SRC)
+	$(CC) $(ALL_CFLAGS) -w -c $< -o $@
+
+$(OBJDIR)/tearing.o: $(TEAR_HDR)
 endif
 
 $(OBJDIR)/%.o: $(SRCDIR)/%.c | $(OBJDIR)

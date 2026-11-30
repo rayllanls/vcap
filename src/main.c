@@ -24,6 +24,7 @@
 #include "font.h"
 #include "render.h"
 #include "osd.h"
+#include "tearing.h"
 
 #define APP_NAME "vcap"
 
@@ -61,6 +62,7 @@ typedef struct {
 
     Osd osd;
     int cursor_shown;
+    Tearing *tear;
 
     int repaint;
     int print_stats;
@@ -298,7 +300,7 @@ static void draw_hud(App *a)
     int tw, th;
     render_target_size(a->ren, &tw, &th);
 
-    const int lines = 8;
+    const int lines = 9;
     int lh = font_line_height(scale);
     SDL_Rect bg = { 0, 0, ww, lines * lh + lh / 2 };
     render_rects(a->ren, &bg, 1, 0, 0, 0, 150);
@@ -320,9 +322,11 @@ static void draw_hud(App *a)
     hud_line(a, &y, scale, "BUF %.1f/%.1f MS  DRIFT %+.0f PPM  UR %u  OR %u  QUANTUM %d",
              as.ring_ms, as.target_ms, as.ratio_ppm, as.underruns, as.overruns,
              a->cfg.quantum);
-    hud_line(a, &y, scale, "VSYNC %s  RCAS %.2f  VOL %d%%%s   MOUSE = CONTROLES  F FILTRO  T ALVO  F11 TELA  R RELOAD  Q SAIR",
-             a->cfg.vsync ? "ON" : "OFF", a->rcfg.sharpness,
+    hud_line(a, &y, scale, "VSYNC %s  TEARING %s  RCAS %.2f  VOL %d%%%s",
+             a->cfg.vsync ? "ON" : "OFF", tearing_status(a->tear),
+             a->rcfg.sharpness,
              (int)(a->cfg.gain * 100), a->cfg.mute ? "  [MUDO]" : "");
+    hud_line(a, &y, scale, "MOUSE = CONTROLES   F FILTRO  T ALVO  X TEARING  F11 TELA  R RELOAD  Q SAIR");
 
     if (a->status_until > now_us()) {
         int sy = wh - lh * 2;
@@ -388,6 +392,14 @@ static void print_stats_line(App *a)
 /* teclado                                                             */
 /* ------------------------------------------------------------------ */
 
+/* O compositor so rasga a composicao de uma superficie em tela
+ * cheia, entao em janela o pedido fica registrado mas sem efeito.   */
+static void apply_tearing(App *a)
+{
+    if (!tearing_available(a->tear)) return;
+    tearing_set(a->tear, a->cfg.tearing);
+}
+
 /* O cursor some junto com a barra de controles em tela cheia; em
  * janela ele fica sempre visivel (quem move a janela precisa dele).  */
 static void update_cursor(App *a)
@@ -413,6 +425,7 @@ static void toggle_fullscreen(App *a)
     a->cfg.fullscreen = !a->cfg.fullscreen;
     SDL_SetWindowFullscreen(a->win, a->cfg.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     update_cursor(a);
+    apply_tearing(a);
     a->repaint = 1;
 }
 
@@ -547,6 +560,19 @@ static void handle_key(App *a, SDL_Keysym k)
         a->repaint = 1;
         toast(a, "RCAS %.2f (MENOR = MAIS NITIDO)", a->rcfg.sharpness);
         break;
+    case SDLK_x:
+        if (!tearing_available(a->tear)) {
+            toast(a, "TEARING INDISPONIVEL: %s", tearing_status(a->tear));
+            break;
+        }
+        a->cfg.tearing = !a->cfg.tearing;
+        apply_tearing(a);
+        if (a->cfg.tearing)
+            toast(a, a->cfg.fullscreen ? "TEARING ON (-1 REFRESH DE LATENCIA)"
+                                       : "TEARING ON (SO VALE EM TELA CHEIA)");
+        else
+            toast(a, "TEARING OFF");
+        break;
     case SDLK_z:
         a->cfg.stretch = !a->cfg.stretch;
         a->rcfg.stretch = a->cfg.stretch;
@@ -615,6 +641,8 @@ static void usage(void)
 "      --vbufs N          buffers V4L2 (2..8, padrao 3) -- menos = menos latencia\n"
 "      --no-drain         nao pular frames acumulados (mais latencia, zero perda)\n"
 "      --vsync / --no-vsync   padrao: no-vsync (latencia minima)\n"
+"      --tearing          apresentar sem esperar o vblank (Wayland, tela\n"
+"                         cheia). Tira ate um refresh inteiro de atraso\n"
 "      --yuv auto|601|709|jpeg  matriz de cor YUV->RGB\n"
 "  -f, --fullscreen       abrir em tela cheia borderless\n"
 "      --stretch          esticar ignorando proporcao\n"
@@ -650,7 +678,8 @@ static void usage(void)
 "Teclas: F11/Alt+Enter tela cheia | R reload | M mudo | +/- volume |\n"
 "        F filtro de escala | T alvo de render | , . nitidez do RCAS |\n"
 "        C proxima placa | A proxima entrada | S proxima saida |\n"
-"        O indicadores | V vsync | Z proporcao | [ ] buffer de audio |\n"
+"        O indicadores | V vsync | X tearing | Z proporcao |\n"
+"        [ ] buffer de audio |\n"
 "        F5 zerar picos | Esc sair da tela cheia | Q sair\n"
 "\n"
 "Config salva em: %s\n", APP_NAME, settings_path());
@@ -701,6 +730,8 @@ static int parse_args(App *a, int argc, char **argv, int *want_list)
         else if (!strcmp(s, "--no-drain")) a->cfg.drain = 0;
         else if (!strcmp(s, "--drain")) a->cfg.drain = 1;
         else if (!strcmp(s, "--vsync")) a->cfg.vsync = 1;
+        else if (!strcmp(s, "--tearing")) a->cfg.tearing = 1;
+        else if (!strcmp(s, "--no-tearing")) a->cfg.tearing = 0;
         else if (!strcmp(s, "--no-vsync")) a->cfg.vsync = 0;
         else if (!strcmp(s, "--yuv")) {
             const char *v = NEXT();
@@ -884,6 +915,16 @@ int main(int argc, char **argv)
     if (app.rcfg.filter == FILT_FSR && !render_has_shaders(app.ren))
         fprintf(stderr, "[%s] aviso: FSR indisponivel neste renderer\n", APP_NAME);
 
+    app.tear = tearing_create(app.win);
+    if (tearing_available(app.tear)) {
+        apply_tearing(&app);
+        fprintf(stderr, "[%s] tearing: disponivel (%s)\n", APP_NAME,
+                tearing_status(app.tear));
+    } else {
+        fprintf(stderr, "[%s] tearing: indisponivel (%s)\n", APP_NAME,
+                tearing_status(app.tear));
+    }
+
     if (open_video(&app) != 0)
         fprintf(stderr, "[%s] video: %s\n", APP_NAME, app.verr);
     open_audio(&app);
@@ -1034,6 +1075,7 @@ int main(int argc, char **argv)
 
     close_audio(&app);
     close_video(&app);
+    tearing_destroy(app.tear);
     render_destroy(app.ren);
     if (app.win) SDL_DestroyWindow(app.win);
     SDL_Quit();

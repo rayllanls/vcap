@@ -24,6 +24,7 @@ typedef struct {
     float sharpness;       /* RCAS: 0 = maximo, 2 = suave              */
 
     int  vsync;
+    int  tearing;          /* apresentar sem esperar o vblank         */
     int  fullscreen;
     int  stretch;
     int  overlay;

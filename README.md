@@ -30,6 +30,24 @@ RX 9070 XT, kernel 7.3.5:
 | MJPG 1920x1080@60 | 60,0 fps · 18,8–19,0 ms (decode turbojpeg ≈ +1,5 ms) |
 | Áudio ALSA direto `hw:3,0` → saída | buffer 12–15 ms, **0 underruns / 0 overruns**, drift corrigido ≈ 100–1500 ppm (inaudível) |
 
+A segunda metade da cadeia, do nosso `present` até o pixel aceso, medida pelo
+protocolo `presentation-time` do Wayland (o compositor devolve o instante exato,
+pelo clock do hardware de vídeo) num painel de 160 Hz:
+
+| Configuração | `present` → tela | quadros mostrados |
+|---|---|---|
+| em janela, vsync off | 5,84 ms | 799 de 4.411 |
+| tela cheia, vsync off | 5,68 ms | 797 de 4.387 |
+| tela cheia, **vsync on** | **17,06 ms** | 797 de 843 |
+| tela cheia, **tearing** (`X`) | **≈ 0** | 4.096 de 4.344 |
+
+O vsync custa 11,4 ms — quase três períodos de refresh. É por isso que o padrão
+é `--no-vsync`. E com `tearing` o compositor para de segurar o quadro até o
+vblank: os descartados caem de 3.588 para 17. O valor medido ali aparece como
+negativo (−2,6 ms), o que é impossível e tem explicação: em flip assíncrono o
+kernel carimba o **vblank anterior**, não o instante do flip. A faixa observada
+é exatamente um período de refresh, que é a assinatura disso.
+
 Sobre os 17,4 ms: o `uvcvideo` marca o timestamp no **início** da recepção do
 quadro, e um quadro 1080p60 YUYV só termina de chegar pelo USB ~16,7 ms depois.
 Ou seja, quase toda essa latência é da placa + USB; o que o programa acrescenta
@@ -151,7 +169,9 @@ vetor. Os arquivos são versionados, então compilar não exige rodar o gerador.
 
 Obrigatório: `gcc`, `make`, `pkg-config`, **SDL2**.
 Opcional (detectado automaticamente): **libpipewire-0.3**, **alsa-lib**,
-**libturbojpeg** (necessário só para placas que entregam MJPEG).
+**libturbojpeg** (necessário só para placas que entregam MJPEG),
+**wayland-client** + **wayland-protocols** + `wayland-scanner` (para o modo
+tearing). O `make` imprime o que achou; o que faltar simplesmente não entra.
 
 ```bash
 # Fedora / Nobara
@@ -285,7 +305,7 @@ Tudo que está na barra também tem tecla — ela não substitui nada.
 | `M` | mudo · `+` / `-` volume |
 | `C` | próxima placa de captura · `A` próxima entrada · `S` próxima saída |
 | `O` | indicadores (fps, latência, buffer, drift, underruns) |
-| `V` | vsync on/off · `Z` proporção original ↔ esticar |
+| `V` | vsync on/off · `X` tearing (Wayland, tela cheia) · `Z` proporção ↔ esticar |
 | `F` | próximo filtro de escala · `T` alvo de render · `,` `.` nitidez do RCAS |
 | `[` / `]` | menos / mais buffer de áudio (2 ms por toque, aplica na hora) |
 | `F5` | zerar picos · `Q` sair |
@@ -298,7 +318,8 @@ Tudo que está na barra também tem tecla — ela não substitui nada.
     --selftest
 -d, --device /dev/videoN     --size 1920x1080    --fps 60
     --format YUYV|MJPG|NV12  --vbufs 3           --no-drain
-    --vsync / --no-vsync     --yuv auto|601|709|jpeg
+    --vsync / --no-vsync     --tearing / --no-tearing
+    --yuv auto|601|709|jpeg
 -f, --fullscreen             --stretch           --hud    --stats
     --audio auto|pipewire|alsa|none
     --audio-in NOME          --audio-out NOME
@@ -326,13 +347,26 @@ preferência no vetor `pref[]` de [src/video_v4l2.c](src/video_v4l2.c).
 `--render sdl` volta ao caminho original se algo parecer errado. Os dois
 mostram a mesma métrica `lat`, então dá para comparar direto.
 
-**4. Apresentação** — `--no-vsync` (padrão) apresenta no instante em que o
-quadro chega. Se preferir imagem sem tearing, `V` liga o vsync e você paga até
-um intervalo de refresh. No **KDE/Wayland** ative "Permitir tearing" nas
-configurações de tela e rode em tela cheia (o compositor libera scanout direto);
-no X11 o programa já pede bypass do compositor
-(`SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR`). Alternativa radical:
-`gamescope -f --immediate-flips -- vcap`.
+**4. Apresentação** — o maior ganho isolado que sobrou, e ele não está no
+caminho do vídeo: está entre o `present` e o monitor.
+
+- `--no-vsync` (padrão) apresenta no instante em que o quadro chega. Ligar o
+  vsync (`V`) custou **11,4 ms** na medição acima. Só ligue se o tearing
+  incomodar mais que o atraso.
+- `--tearing` ou a tecla `X` (Wayland, em tela cheia) pede ao compositor para
+  **não esperar o vblank**: vale até um período de refresh inteiro — 5,7 ms a
+  160 Hz, 16,7 ms a 60 Hz. O SDL2 não implementa esse protocolo, então o vcap
+  fala direto com o compositor ([src/tearing.c](src/tearing.c)); fora do Wayland
+  ou em compositor sem `wp_tearing_control_v1` vira no-op e o HUD diz o porquê.
+  Em janela o pedido fica registrado mas sem efeito: compositores só rasgam a
+  composição de uma superfície em tela cheia.
+- No X11 o programa já pede bypass do compositor
+  (`SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR`). Alternativa radical:
+  `gamescope -f --immediate-flips -- vcap`.
+
+Para comparação, o `memcpy` do quadro para a GPU — o candidato óbvio a
+otimização — custa **0,168 ms** medidos com cache frio. O tearing rende 33 vezes
+mais, por muito menos trabalho. Vale medir antes de otimizar.
 
 **5. Quantum de áudio** — `--audio-quantum` (padrão 256 = 5,3 ms por período).
 Com PipeWire, 128 ou 64 são viáveis e tiram ~2–5 ms; vale também baixar o
@@ -401,6 +435,7 @@ latência bem mais que qualquer ajuste de software.
 | [src/render_gl.c](src/render_gl.c) | caminho OpenGL: PBO, conversão de cor, filtros, FSR 1, autoteste |
 | [src/render_sdl.c](src/render_sdl.c) | caminho SDL_Renderer (fallback) |
 | [src/gl_api.c](src/gl_api.c) | carregamento das funções GL via SDL |
+| [src/tearing.c](src/tearing.c) | `wp_tearing_control_v1` direto no compositor Wayland |
 | [third_party/](third_party/) | `ffx_a.h` + `ffx_fsr1.h` da AMD (MIT) |
 | [packaging/make-appimage.sh](packaging/make-appimage.sh) | monta o AppDir e gera o AppImage |
 | [packaging/make-icon.py](packaging/make-icon.py) | gera a logo: PNGs em 5 tamanhos + SVG, sem dependências |

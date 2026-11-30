@@ -43,9 +43,20 @@ for lib in libSDL2-2.0.so.0 libpipewire-0.3.so.0 libturbojpeg.so.0; do
     say "  bundle: $lib  ($( du -hL "$src" | cut -f1))"
 done
 
-# libasound fica em fallback/: so entra no LD_LIBRARY_PATH se o host nao tiver
-asound="$(libpath libasound.so.2 || true)"
-[ -n "$asound" ] && cp -L "$asound" "$APPDIR/usr/lib/fallback/libasound.so.2"
+# Bibliotecas acopladas ao host, mas que o binario precisa para carregar.
+# Cada uma vai para fallback/<nome>/ e so entra no LD_LIBRARY_PATH se o
+# host nao tiver aquela especifica -- um diretorio por biblioteca, para
+# que faltar uma nao faca o bundle sobrepor as outras.
+#   libasound        : os plugins ALSA ("default" -> PipeWire) moram no host
+#   libwayland-client: so existe em sessao Wayland; num host X11 puro o
+#                      binario nao carregaria sem esta copia
+for lib in libasound.so.2 libwayland-client.so.0; do
+    src="$(libpath "$lib" || true)"
+    [ -n "$src" ] && [ -e "$src" ] || continue
+    mkdir -p "$APPDIR/usr/lib/fallback/$lib"
+    cp -L "$src" "$APPDIR/usr/lib/fallback/$lib/$lib"
+    say "  fallback: $lib"
+done
 
 # --- PipeWire: modulos do cliente, plugins SPA e configuracao -----------
 PWLIB="$(dirname "$(libpath libpipewire-0.3.so.0)")"
@@ -102,13 +113,18 @@ HERE="$(dirname "$(readlink -f "$0")")"
 # Bibliotecas do bundle tem prioridade (SDL2/PipeWire/turbojpeg).
 LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-# libasound: usa a do sistema (os plugins "default"/pipewire moram la).
-# So cai para a copia do bundle se o host realmente nao tiver.
-have_asound=0
-for d in /usr/lib64 /usr/lib/x86_64-linux-gnu /usr/lib /lib64 /lib/x86_64-linux-gnu; do
-    [ -e "$d/libasound.so.2" ] && have_asound=1 && break
+# Para cada biblioteca acoplada ao host: prefere sempre a do sistema e so
+# usa a copia do bundle se o host nao tiver aquela. Um diretorio por
+# biblioteca, para nao sobrepor as que o host tem.
+for lib in libasound.so.2 libwayland-client.so.0; do
+    found=0
+    for d in /usr/lib64 /usr/lib/x86_64-linux-gnu /usr/lib /lib64 /lib/x86_64-linux-gnu; do
+        [ -e "$d/$lib" ] && found=1 && break
+    done
+    if [ "$found" = 0 ] && [ -d "$HERE/usr/lib/fallback/$lib" ]; then
+        LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$HERE/usr/lib/fallback/$lib"
+    fi
 done
-[ "$have_asound" = 0 ] && LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$HERE/usr/lib/fallback"
 export LD_LIBRARY_PATH
 
 # PipeWire do bundle precisa achar seus proprios modulos/plugins/config.

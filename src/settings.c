@@ -36,6 +36,7 @@ void settings_defaults(Settings *s)
     snprintf(s->target, sizeof(s->target), "surface");
     s->sharpness = 0.25f;
     s->vsync = 0;          /* latencia minima por padrao              */
+    s->tearing = 0;        /* o usuario liga quando quiser            */
     s->overlay = 0;
     s->win_w = 1280;
     s->win_h = 720;
@@ -64,6 +65,7 @@ static void setkv(Settings *s, const char *k, const char *v)
     else if (!strcmp(k, "target")) snprintf(s->target, sizeof(s->target), "%s", v);
     else if (!strcmp(k, "sharpness")) s->sharpness = (float)atof(v);
     else if (!strcmp(k, "vsync")) s->vsync = atoi(v);
+    else if (!strcmp(k, "tearing")) s->tearing = atoi(v);
     else if (!strcmp(k, "fullscreen")) s->fullscreen = atoi(v);
     else if (!strcmp(k, "stretch")) s->stretch = atoi(v);
     else if (!strcmp(k, "overlay")) s->overlay = atoi(v);
@@ -107,8 +109,8 @@ void settings_save(const Settings *s)
             s->quantum, s->audio_ms, s->gain, s->mute);
     fprintf(f, "render=%s\nfilter=%s\ntarget=%s\nsharpness=%.2f\n",
             s->render, s->filter, s->target, s->sharpness);
-    fprintf(f, "vsync=%d\nfullscreen=%d\nstretch=%d\noverlay=%d\n",
-            s->vsync, s->fullscreen, s->stretch, s->overlay);
+    fprintf(f, "vsync=%d\ntearing=%d\nfullscreen=%d\nstretch=%d\noverlay=%d\n",
+            s->vsync, s->tearing, s->fullscreen, s->stretch, s->overlay);
     fprintf(f, "win_w=%d\nwin_h=%d\n", s->win_w, s->win_h);
     fprintf(f, "yuv=%d\ndrain=%d\nrealtime=%d\n", s->yuv, s->drain, s->realtime);
     fclose(f);
