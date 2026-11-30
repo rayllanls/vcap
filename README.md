@@ -137,6 +137,18 @@ volume) em sete tamanhos de janela, de 320x200 a 3840x2160. **Não usa a placa d
 captura e não abre janela visível**, então dá para conferir uma build enquanto o
 dispositivo está em uso.
 
+Para o que o autoteste não alcança — as teclas — existe `--press`, que aperta
+sozinho a sequência que você der, uma tecla a cada 400 ms, com os avisos saindo
+no terminal:
+
+```bash
+./vcap -f --press "xxfft"      # liga e desliga baixa latência, dois filtros, alvo
+```
+
+Foi assim que apareceram dois defeitos que nenhum teste de unidade pegaria: o
+volume mostrando `99%` quando estava exatamente em 100% (truncamento em vez de
+arredondamento) e a mensagem errada ao ligar baixa latência em janela.
+
 ## Logo
 
 <img src="packaging/icons/64x64.png" width="64" alt="">
@@ -325,6 +337,7 @@ Tudo que está na barra também tem tecla — ela não substitui nada.
     --audio-in NOME          --audio-out NOME
     --audio-quantum 256      --audio-ms 14       --gain 1.0   --mute
 -l, --list                   --reset             -h, --help
+    --selftest               --press TECLAS
 ```
 
 `--stats` imprime uma linha por segundo no terminal — é a forma mais rápida de

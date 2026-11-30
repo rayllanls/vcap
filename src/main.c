@@ -16,6 +16,7 @@
 #include <time.h>
 #include <ctype.h>
 #include <unistd.h>
+#include <stdint.h>
 #include <linux/videodev2.h>
 
 #include "video.h"
@@ -66,6 +67,9 @@ typedef struct {
 
     int repaint;
     int print_stats;
+    const char *press;     /* teclas a injetar (--press), para teste */
+    size_t press_i;
+    uint64_t press_next_us;
     int selftest;
     uint64_t next_stats_us;
     uint64_t next_try_us;
@@ -325,7 +329,7 @@ static void draw_hud(App *a)
     hud_line(a, &y, scale, "VSYNC %s  BAIXA LATENCIA %s  RCAS %.2f  VOL %d%%%s",
              a->cfg.vsync ? "ON" : "OFF", tearing_status(a->tear),
              a->rcfg.sharpness,
-             (int)(a->cfg.gain * 100), a->cfg.mute ? "  [MUDO]" : "");
+             (int)(a->cfg.gain * 100.0f + 0.5f), a->cfg.mute ? "  [MUDO]" : "");
     hud_line(a, &y, scale, "MOUSE = CONTROLES   F FILTRO  T ALVO  X BAIXA LATENCIA  F11 TELA  R RELOAD  Q SAIR");
 
     if (a->status_until > now_us()) {
@@ -391,6 +395,20 @@ static void print_stats_line(App *a)
 /* ------------------------------------------------------------------ */
 /* teclado                                                             */
 /* ------------------------------------------------------------------ */
+
+/* Eventos de mouse vem em coordenadas de JANELA; o render e a barra
+ * de controles trabalham em pixels do DRAWABLE. Com HighDPI os dois
+ * diferem pelo fator de escala da tela, e sem esta conversao a barra
+ * ficaria desenhada num lugar e clicavel em outro.                  */
+static void mouse_to_drawable(const App *a, int *x, int *y)
+{
+    int ww, wh, dw, dh;
+    SDL_GetWindowSize(a->win, &ww, &wh);
+    render_output_size(a->ren, &dw, &dh);
+    if (ww <= 0 || wh <= 0 || (dw == ww && dh == wh)) return;
+    *x = (int)((int64_t)*x * dw / ww);
+    *y = (int)((int64_t)*y * dh / wh);
+}
 
 /* O compositor so rasga a composicao de uma superficie em tela
  * cheia, entao em janela o pedido fica registrado mas sem efeito.   */
@@ -594,12 +612,12 @@ static void handle_key(App *a, SDL_Keysym k)
     case SDLK_EQUALS:
     case SDLK_KP_PLUS:
         apply_gain(a, a->cfg.gain + 0.05f);
-        toast(a, "VOL %d%%", (int)(a->cfg.gain * 100));
+        toast(a, "VOL %d%%", (int)(a->cfg.gain * 100.0f + 0.5f));
         break;
     case SDLK_MINUS:
     case SDLK_KP_MINUS:
         apply_gain(a, a->cfg.gain - 0.05f);
-        toast(a, "VOL %d%%", (int)(a->cfg.gain * 100));
+        toast(a, "VOL %d%%", (int)(a->cfg.gain * 100.0f + 0.5f));
         break;
     case SDLK_LEFTBRACKET:          /* menos latencia de audio        */
         a->cfg.audio_ms -= 2.0;
@@ -621,6 +639,36 @@ static void handle_key(App *a, SDL_Keysym k)
     default:
         break;
     }
+}
+
+/* Injeta as teclas de --press, uma a cada 400 ms. Existe para que o
+ * caminho do teclado possa ser exercitado sem ninguem na frente da
+ * maquina: os toasts saem no stderr e viram o resultado do teste.   */
+static void press_tick(App *a)
+{
+    if (!a->press || !a->press[a->press_i]) return;
+    uint64_t t = now_us();
+    if (a->press_next_us == 0) { a->press_next_us = t + 600000ull; return; }
+    if (t < a->press_next_us) return;
+    a->press_next_us = t + 400000ull;
+
+    char c = a->press[a->press_i++];
+    SDL_Keycode sym;
+    if (c >= 'a' && c <= 'z')      sym = SDLK_a + (c - 'a');
+    else if (c >= 'A' && c <= 'Z') sym = SDLK_a + (c - 'A');
+    else if (c == ',')             sym = SDLK_COMMA;
+    else if (c == '.')             sym = SDLK_PERIOD;
+    else if (c == '+')             sym = SDLK_EQUALS;
+    else if (c == '-')             sym = SDLK_MINUS;
+    else if (c == '[')             sym = SDLK_LEFTBRACKET;
+    else if (c == ']')             sym = SDLK_RIGHTBRACKET;
+    else return;
+
+    fprintf(stderr, "[press] tecla '%c'\n", c);
+    SDL_Keysym k;
+    memset(&k, 0, sizeof(k));
+    k.sym = sym;
+    handle_key(a, k);
 }
 
 /* ------------------------------------------------------------------ */
@@ -671,6 +719,9 @@ static void usage(void)
 "  -l, --list             listar dispositivos de video/audio e sair\n"
 "      --selftest         testar shaders/cores/orientacao e sair\n"
 "                         (nao usa a placa de captura nem abre janela)\n"
+"      --press TECLAS     apertar essas teclas sozinho, uma a cada 400 ms\n"
+"                         (ex. --press xfft) -- para testar sem ninguem\n"
+"                         na frente da maquina\n"
 "      --reset            ignorar e reescrever a configuracao salva\n"
 "  -h, --help             esta ajuda\n"
 "\n"
@@ -751,6 +802,7 @@ static int parse_args(App *a, int argc, char **argv, int *want_list)
         else if (!strcmp(s, "--hud")) a->cfg.overlay = 1;
         else if (!strcmp(s, "--stats")) a->print_stats = 1;
         else if (!strcmp(s, "--selftest")) a->selftest = 1;
+        else if (!strcmp(s, "--press")) a->press = NEXT();
         else if (!strcmp(s, "--render"))
             snprintf(a->cfg.render, sizeof(a->cfg.render), "%s", NEXT());
         else if (!strcmp(s, "--filter"))
@@ -964,18 +1016,20 @@ int main(int argc, char **argv)
                 }
                 break;
             case SDL_MOUSEMOTION: {
-                int ww, wh;
+                int ww, wh, mx = ev.motion.x, my = ev.motion.y;
                 render_output_size(app.ren, &ww, &wh);
-                osd_apply(&app, osd_motion(&app.osd, ev.motion.x, ev.motion.y, ww, wh));
+                mouse_to_drawable(&app, &mx, &my);
+                osd_apply(&app, osd_motion(&app.osd, mx, my, ww, wh));
                 update_cursor(&app);
                 app.repaint = 1;
                 break;
             }
             case SDL_MOUSEBUTTONDOWN: {
                 if (ev.button.button != SDL_BUTTON_LEFT) break;
-                int ww, wh;
+                int ww, wh, mx = ev.button.x, my = ev.button.y;
                 render_output_size(app.ren, &ww, &wh);
-                OsdAction act = osd_press(&app.osd, ev.button.x, ev.button.y, ww, wh);
+                mouse_to_drawable(&app, &mx, &my);
+                OsdAction act = osd_press(&app.osd, mx, my, ww, wh);
                 update_cursor(&app);
                 if (act != OSD_NONE) { osd_apply(&app, act); break; }
                 /* clique fora da barra: duplo clique = tela cheia     */
@@ -997,6 +1051,8 @@ int main(int argc, char **argv)
             }
         }
         if (g_quit) break;
+
+        press_tick(&app);
 
         if (osd_tick(&app.osd)) {        /* barra sumiu por inatividade */
             update_cursor(&app);
