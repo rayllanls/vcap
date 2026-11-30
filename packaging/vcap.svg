@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="145.6" y2="242.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#141a26"/><stop offset="1" stop-color="#070a10"/>
+    </linearGradient>
+    <linearGradient id="ac" x1="20" y1="20" x2="170" y2="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4dd6ff"/><stop offset="1" stop-color="#7ef0b0"/>
+    </linearGradient>
+    <linearGradient id="pl" x1="0" y1="88" x2="0" y2="174" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d8f2ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="56.0" fill="url(#bg)"/>
+  <path d="M90.0 38.5 L38.5 38.5 L38.5 90.0" stroke="url(#ac)" stroke-width="13.0" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M166.0 38.5 L217.5 38.5 L217.5 90.0" stroke="url(#ac)" stroke-width="13.0" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M90.0 217.5 L38.5 217.5 L38.5 166.0" stroke="url(#ac)" stroke-width="13.0" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M166.0 217.5 L217.5 217.5 L217.5 166.0" stroke="url(#ac)" stroke-width="13.0" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="109.0,90.0 109.0,166.0 171.0,128.0" fill="url(#pl)" stroke="url(#pl)"
+           stroke-width="14.0" stroke-linejoin="round"/>
+</svg>

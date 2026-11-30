@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=vcap - Placa de Captura
+GenericName=Visualizador de captura de video
+Comment=Abre direto na imagem ao vivo da placa de captura, com latencia minima
+Exec=vcap
+Icon=vcap
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=capture;hdmi;uvc;gameplay;latency;
+StartupNotify=false

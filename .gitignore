@@ -1,0 +1,16 @@
+# artefatos de build
+build/
+vcap
+AppDir/
+vcap-*.AppImage
+*.AppImage.sha256
+packaging/.cache/
+*.o
+*.d
+
+# editores / assistentes -- nao vao para o repositorio
+.claude/
+CLAUDE.md
+.vscode/
+.idea/
+*.jsonl
